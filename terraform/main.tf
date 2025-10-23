@@ -1,6 +1,16 @@
+# --------------------------------------------------------------------------
+# Random ID Generation
+# --------------------------------------------------------------------------
+resource "random_id" "random" {
+  byte_length = 8
+}
+
+# --------------------------------------------------------------------------
+# S3 configuration
+# --------------------------------------------------------------------------
 module "lambda_function_code_bucket" {
   source      = "./modules/s3"
-  bucket_name = "translatefunctioncodebucketmadmax"
+  bucket_name = "translatefunctioncodebucket-${random_id.random.hex}"
   objects = [
     {
       key    = "lambda.zip"
@@ -16,14 +26,14 @@ module "lambda_function_code_bucket" {
       max_age_seconds = 3000
     }
   ]
-  versioning_enabled = "Disabled"
+  versioning_enabled = "Enabled"
   force_destroy      = true
 }
 
 # Input bucket
 module "source_bucket" {
   source        = "./modules/s3"
-  bucket_name   = "sourcetranslatebucketmadmax"
+  bucket_name   = "sourcetranslatebucket-${random_id.random.hex}"
   objects       = []
   bucket_policy = ""
   cors = [
@@ -34,14 +44,14 @@ module "source_bucket" {
       max_age_seconds = 3000
     }
   ]
-  versioning_enabled = "Disabled"
+  versioning_enabled = "Enabled"
   force_destroy      = true
 }
 
 # Output bucket
 module "dest_bucket" {
   source        = "./modules/s3"
-  bucket_name   = "desttranslatebucketmadmax"
+  bucket_name   = "desttranslatebucket-${random_id.random.hex}"
   objects       = []
   bucket_policy = ""
   cors = [
@@ -52,17 +62,21 @@ module "dest_bucket" {
       max_age_seconds = 3000
     }
   ]
-  versioning_enabled = "Disabled"
+  versioning_enabled = "Enabled"
   force_destroy      = true
 }
+
+# --------------------------------------------------------------------------
+# Lambda configuration
+# --------------------------------------------------------------------------
 
 # IAM role for Lambda function
 module "lambda_iam_role" {
   source             = "./modules/iam"
-  role_name          = "lambda_function_iam_role"
-  role_description   = "lambda_function_iam_role"
-  policy_name        = "lambda_function_iam_policy"
-  policy_description = "lambda_function_iam_policy"
+  role_name          = "translate-role"
+  role_description   = "IAM role for translate lambda function"
+  policy_name        = "translate-role-policy"
+  policy_description = "IAM policy for translate lambda function"
   assume_role_policy = <<EOF
     {
         "Version": "2012-10-17",
@@ -90,6 +104,27 @@ module "lambda_iam_role" {
                 ],
                 "Resource": "arn:aws:logs:*:*:*",
                 "Effect": "Allow"
+            },
+            {
+              "Effect": "Allow",
+              "Action": ["translate:*"],
+              "Resource": "*"
+            },
+            {
+              "Effect": "Allow",
+              "Action": ["s3:PutObject"],
+              "Resource": [
+                "${module.dest_bucket.arn}",
+                "${module.dest_bucket.arn}/*"
+              ]
+            },
+            {
+              "Effect": "Allow",
+              "Action": ["s3:GetObject"],
+              "Resource": [
+                "${module.source_bucket.arn}",
+                "${module.source_bucket.arn}/*"
+              ]
             }            
         ]
     }
@@ -109,7 +144,9 @@ module "lambda_function" {
   s3_key        = "lambda.zip"
 }
 
+# --------------------------------------------------------------------------
 # API Gateway configuration
+# --------------------------------------------------------------------------
 resource "aws_api_gateway_rest_api" "translate_api" {
   name = "translate-api"
   endpoint_configuration {
