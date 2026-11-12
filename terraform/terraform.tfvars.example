@@ -1,0 +1,20 @@
+project_name = "doc-translate"
+environment  = "prod"
+aws_region   = "us-east-1"
+
+default_source_language    = "auto"
+supported_target_languages = ["es", "fr", "de", "pt", "it", "ja", "ko", "zh"]
+translate_formality        = "FORMAL"
+
+# Cross-region inference profile or foundation model ID enabled in your Bedrock account
+bedrock_model_id = "us.anthropic.claude-3-5-sonnet-20241022-v2:0"
+brand_tone       = "professional, clear, empathetic, and culturally natural"
+domain_context   = "enterprise technical, product, and business documentation"
+
+# Optional email address for SNS completion & failure alerts
+notification_email = ""
+
+enable_s3_access_logging = true
+s3_force_destroy         = false
+log_retention_days       = 90
+sfn_log_level            = "ERROR"

@@ -1,209 +1,76 @@
-# --------------------------------------------------------------------------
-# Random ID Generation
-# --------------------------------------------------------------------------
-resource "random_id" "random" {
-  byte_length = 8
+module "kms" {
+  source = "./modules/kms"
+
+  name_prefix          = local.name_prefix
+  account_id           = local.account_id
+  partition            = local.partition
+  aws_region           = var.aws_region
+  deletion_window_days = var.kms_deletion_window_days
 }
 
-# --------------------------------------------------------------------------
-# S3 configuration
-# --------------------------------------------------------------------------
-module "lambda_function_code_bucket" {
-  source      = "./modules/s3"
-  bucket_name = "translatefunctioncodebucket-${random_id.random.hex}"
-  objects = [
-    {
-      key    = "lambda.zip"
-      source = "./files/lambda.zip"
-    }
-  ]
-  bucket_policy = ""
-  cors = [
-    {
-      allowed_headers = ["*"]
-      allowed_methods = ["GET"]
-      allowed_origins = ["*"]
-      max_age_seconds = 3000
-    }
-  ]
-  versioning_enabled = "Enabled"
-  force_destroy      = true
+module "s3" {
+  source = "./modules/s3"
+
+  name_prefix           = local.name_prefix
+  account_id            = local.account_id
+  kms_key_arn           = module.kms.key_arn
+  force_destroy         = var.s3_force_destroy
+  enable_access_logging = var.enable_s3_access_logging
 }
 
-# Input bucket
-module "source_bucket" {
-  source        = "./modules/s3"
-  bucket_name   = "sourcetranslatebucket-${random_id.random.hex}"
-  objects       = []
-  bucket_policy = ""
-  cors = [
-    {
-      allowed_headers = ["*"]
-      allowed_methods = ["GET"]
-      allowed_origins = ["*"]
-      max_age_seconds = 3000
-    }
-  ]
-  versioning_enabled = "Enabled"
-  force_destroy      = true
+module "sns" {
+  source = "./modules/sns"
+
+  name_prefix        = local.name_prefix
+  account_id         = local.account_id
+  kms_key_arn        = module.kms.key_arn
+  notification_email = var.notification_email
 }
 
-# Output bucket
-module "dest_bucket" {
-  source        = "./modules/s3"
-  bucket_name   = "desttranslatebucket-${random_id.random.hex}"
-  objects       = []
-  bucket_policy = ""
-  cors = [
-    {
-      allowed_headers = ["*"]
-      allowed_methods = ["GET"]
-      allowed_origins = ["*"]
-      max_age_seconds = 3000
-    }
-  ]
-  versioning_enabled = "Enabled"
-  force_destroy      = true
+module "lambda" {
+  source = "./modules/lambda"
+
+  name_prefix                 = local.name_prefix
+  account_id                  = local.account_id
+  partition                   = local.partition
+  aws_region                  = var.aws_region
+  source_dir                  = "${path.root}/../src"
+  package_output_path         = "${path.root}/build/lambda_bundle.zip"
+  input_bucket_name           = module.s3.input_bucket_name
+  input_bucket_arn            = module.s3.input_bucket_arn
+  output_bucket_name          = module.s3.output_bucket_name
+  output_bucket_arn           = module.s3.output_bucket_arn
+  kms_key_arn                 = module.kms.key_arn
+  failure_topic_arn           = module.sns.failure_topic_arn
+  log_retention_days          = var.log_retention_days
+  log_level                   = var.lambda_log_level
+  default_source_language     = var.default_source_language
+  supported_target_languages  = var.supported_target_languages
+  translate_formality         = var.translate_formality
+  translate_terminology_names = var.translate_terminology_names
+  max_file_size_bytes         = var.max_file_size_bytes
+  bedrock_model_id            = var.bedrock_model_id
+  brand_tone                  = var.brand_tone
+  domain_context              = var.domain_context
+  bedrock_max_tokens          = var.bedrock_max_tokens
+  bedrock_temperature         = var.bedrock_temperature
+  translate_memory_mb         = var.translate_lambda_memory_mb
+  translate_timeout_seconds   = var.translate_lambda_timeout_seconds
+  bedrock_memory_mb           = var.bedrock_lambda_memory_mb
+  bedrock_timeout_seconds     = var.bedrock_lambda_timeout_seconds
+  reserved_concurrency        = var.lambda_reserved_concurrency
 }
 
-# --------------------------------------------------------------------------
-# Lambda configuration
-# --------------------------------------------------------------------------
+module "step_functions" {
+  source = "./modules/step_functions"
 
-# IAM role for Lambda function
-module "lambda_iam_role" {
-  source             = "./modules/iam"
-  role_name          = "translate-role"
-  role_description   = "IAM role for translate lambda function"
-  policy_name        = "translate-role-policy"
-  policy_description = "IAM policy for translate lambda function"
-  assume_role_policy = <<EOF
-    {
-        "Version": "2012-10-17",
-        "Statement": [
-            {
-                "Action": "sts:AssumeRole",
-                "Principal": {
-                  "Service": "lambda.amazonaws.com"
-                },
-                "Effect": "Allow",
-                "Sid": ""
-            }
-        ]
-    }
-    EOF
-  policy             = <<EOF
-    {
-        "Version": "2012-10-17",
-        "Statement": [
-            {
-                "Action": [
-                  "logs:CreateLogGroup",
-                  "logs:CreateLogStream",
-                  "logs:PutLogEvents"
-                ],
-                "Resource": "arn:aws:logs:*:*:*",
-                "Effect": "Allow"
-            },
-            {
-              "Effect": "Allow",
-              "Action": ["translate:*"],
-              "Resource": "*"
-            },
-            {
-              "Effect": "Allow",
-              "Action": ["s3:PutObject"],
-              "Resource": [
-                "${module.dest_bucket.arn}",
-                "${module.dest_bucket.arn}/*"
-              ]
-            },
-            {
-              "Effect": "Allow",
-              "Action": ["s3:GetObject"],
-              "Resource": [
-                "${module.source_bucket.arn}",
-                "${module.source_bucket.arn}/*"
-              ]
-            }            
-        ]
-    }
-    EOF
-}
-
-# Lambda function
-module "lambda_function" {
-  source        = "./modules/lambda"
-  function_name = "translate_function"
-  role_arn      = module.lambda_iam_role.arn
-  permissions   = []
-  env_variables = {}
-  handler       = "lambda_function.lambda_handler"
-  runtime       = "python3.12"
-  s3_bucket     = module.lambda_function_code_bucket.bucket
-  s3_key        = "lambda.zip"
-}
-
-# --------------------------------------------------------------------------
-# API Gateway configuration
-# --------------------------------------------------------------------------
-resource "aws_api_gateway_rest_api" "translate_api" {
-  name = "translate-api"
-  endpoint_configuration {
-    types = ["REGIONAL"]
-  }
-}
-
-resource "aws_api_gateway_resource" "resource_api" {
-  rest_api_id = aws_api_gateway_rest_api.translate_api.id
-  parent_id   = aws_api_gateway_rest_api.translate_api.root_resource_id
-  path_part   = "api"
-}
-
-resource "aws_api_gateway_method" "translate_method" {
-  rest_api_id      = aws_api_gateway_rest_api.translate_api.id
-  resource_id      = aws_api_gateway_resource.resource_api.id
-  api_key_required = false
-  http_method      = "POST"
-  authorization    = "NONE"
-}
-
-resource "aws_api_gateway_integration" "translate_function_method_integration" {
-  rest_api_id             = aws_api_gateway_rest_api.translate_api.id
-  resource_id             = aws_api_gateway_resource.resource_api.id
-  http_method             = aws_api_gateway_method.translate_method.http_method
-  integration_http_method = "POST"
-  type                    = "AWS_PROXY"
-  uri                     = module.lambda_function.invoke_arn
-}
-
-resource "aws_api_gateway_method_response" "translate_function_method_response_200" {
-  rest_api_id = aws_api_gateway_rest_api.translate_api.id
-  resource_id = aws_api_gateway_resource.resource_api.id
-  http_method = aws_api_gateway_method.translate_method.http_method
-  status_code = "200"
-}
-
-resource "aws_api_gateway_integration_response" "translate_function_integration_response_200" {
-  rest_api_id = aws_api_gateway_rest_api.translate_api.id
-  resource_id = aws_api_gateway_resource.resource_api.id
-  http_method = aws_api_gateway_method.translate_method.http_method
-  status_code = aws_api_gateway_method_response.translate_function_method_response_200.status_code
-  depends_on = [
-    aws_api_gateway_integration.translate_function_method_integration
-  ]
-}
-
-resource "aws_api_gateway_deployment" "api_deployment" {
-  rest_api_id = aws_api_gateway_rest_api.translate_api.id
-  lifecycle {
-    create_before_destroy = true
-  }
-  depends_on = [aws_api_gateway_integration.translate_function_method_integration]
-}
-
-resource "aws_api_gateway_stage" "api_stage" {
-  deployment_id = aws_api_gateway_deployment.api_deployment.id
-  rest_api_id   = aws_api_gateway_rest_api.translate_api.id
-  stage_name    = "prod"
+  name_prefix            = local.name_prefix
+  input_bucket_name      = module.s3.input_bucket_name
+  translate_function_arn = module.lambda.translate_function_arn
+  bedrock_function_arn   = module.lambda.bedrock_function_arn
+  completion_topic_arn   = module.sns.completion_topic_arn
+  failure_topic_arn      = module.sns.failure_topic_arn
+  kms_key_arn            = module.kms.key_arn
+  log_retention_days     = var.log_retention_days
+  log_level              = var.sfn_log_level
 }

@@ -1,11 +1,19 @@
-output "arn" {
-  value = aws_lambda_function.function.arn
+output "translate_function_arn" {
+  description = "ARN of the base translation Lambda function."
+  value       = aws_lambda_function.this["translate"].arn
 }
 
-output "function_name" {
-  value = aws_lambda_function.function.function_name
+output "translate_function_name" {
+  description = "Name of the base translation Lambda function."
+  value       = aws_lambda_function.this["translate"].function_name
 }
 
-output "invoke_arn" {
-  value = aws_lambda_function.function.invoke_arn
+output "bedrock_function_arn" {
+  description = "ARN of the Bedrock standardization Lambda function."
+  value       = aws_lambda_function.this["bedrock"].arn
+}
+
+output "bedrock_function_name" {
+  description = "Name of the Bedrock standardization Lambda function."
+  value       = aws_lambda_function.this["bedrock"].function_name
 }

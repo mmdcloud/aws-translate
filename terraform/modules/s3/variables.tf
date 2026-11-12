@@ -1,39 +1,26 @@
-variable "bucket_name" {}
-variable "force_destroy" {}
-variable "versioning_enabled" {}
-variable "objects" {
-  type = list(object({
-    source = string
-    key    = string
-  }))
-  default = []
+variable "name_prefix" {
+  description = "Naming prefix for S3 buckets."
+  type        = string
 }
-variable "cors" {
-  type = list(object({
-    allowed_headers = list(string)
-    allowed_methods = list(string)
-    allowed_origins = list(string)
-    max_age_seconds = number
-  }))
-  default = []
+
+variable "account_id" {
+  description = "AWS account ID."
+  type        = string
 }
-variable "bucket_policy" {
-  type    = string
-  default = ""
+
+variable "kms_key_arn" {
+  description = "KMS key ARN used for S3 SSE-KMS encryption."
+  type        = string
 }
-variable "bucket_notification" {
-  type = object({
-    queue = list(object({
-      queue_arn = string
-      events    = list(string)
-    }))
-    lambda_function = list(object({
-      lambda_function_arn = string
-      events              = list(string)
-    }))
-  })
-  default = {
-    queue           = []
-    lambda_function = []
-  }
+
+variable "force_destroy" {
+  description = "Whether Terraform can destroy non-empty buckets."
+  type        = bool
+  default     = false
+}
+
+variable "enable_access_logging" {
+  description = "Enable S3 server access logging to a dedicated logs bucket."
+  type        = bool
+  default     = true
 }

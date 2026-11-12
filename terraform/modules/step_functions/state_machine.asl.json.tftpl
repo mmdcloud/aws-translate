@@ -1,0 +1,123 @@
+{
+  "Comment": "Serverless Document Translation & Standardization Pipeline (S3 -> Translate -> Bedrock -> SNS)",
+  "StartAt": "BaseTranslate",
+  "States": {
+    "BaseTranslate": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${translate_function_arn}",
+        "Payload.$": "$"
+      },
+      "OutputPath": "$.Payload",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "ClientError",
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException",
+            "States.Timeout"
+          ],
+          "IntervalSeconds": 3,
+          "MaxAttempts": 4,
+          "BackoffRate": 2.0,
+          "JitterStrategy": "FULL"
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error_info",
+          "Next": "NotifyFailure"
+        }
+      ],
+      "Next": "BedrockStandardize"
+    },
+    "BedrockStandardize": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${bedrock_function_arn}",
+        "Payload.$": "$"
+      },
+      "OutputPath": "$.Payload",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "ClientError",
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException",
+            "States.Timeout"
+          ],
+          "IntervalSeconds": 5,
+          "MaxAttempts": 4,
+          "BackoffRate": 2.0,
+          "JitterStrategy": "FULL"
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error_info",
+          "Next": "NotifyFailure"
+        }
+      ],
+      "Next": "NotifyCompletion"
+    },
+    "NotifyCompletion": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {
+        "TopicArn": "${completion_topic_arn}",
+        "Subject.$": "States.Format('Translation Completed ({} -> {})', $.source_language, $.target_language)",
+        "Message": {
+          "status": "SUCCEEDED",
+          "execution_id.$": "$$.Execution.Id",
+          "source_s3_uri.$": "$.source_s3_uri",
+          "output_s3_uri.$": "$.output_s3_uri",
+          "source_language.$": "$.source_language",
+          "target_language.$": "$.target_language",
+          "bedrock_model_id.$": "$.bedrock_model_id",
+          "final_character_count.$": "$.final_character_count",
+          "token_usage.$": "$.token_usage",
+          "review_summary.$": "$.review_summary"
+        }
+      },
+      "Retry": [
+        {
+          "ErrorEquals": ["SNS.InternalErrorException", "States.Timeout"],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2.0
+        }
+      ],
+      "End": true
+    },
+    "NotifyFailure": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {
+        "TopicArn": "${failure_topic_arn}",
+        "Subject": "Document Translation Pipeline Failed",
+        "Message": {
+          "status": "FAILED",
+          "execution_id.$": "$$.Execution.Id",
+          "state_machine.$": "$$.StateMachine.Name",
+          "error.$": "$.error_info.Error",
+          "cause.$": "$.error_info.Cause",
+          "input.$": "$"
+        }
+      },
+      "Next": "PipelineFailed"
+    },
+    "PipelineFailed": {
+      "Type": "Fail",
+      "Error": "DocumentTranslationFailed",
+      "Cause": "Document translation or Bedrock standardization failed; inspect SNS alert and CloudWatch logs."
+    }
+  }
+}
