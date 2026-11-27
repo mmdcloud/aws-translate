@@ -39,16 +39,21 @@ AWS Step Functions (STANDARD State Machine)
     ├── versions.tf
     ├── providers.tf
     ├── variables.tf
-    ├── locals.tf
     ├── main.tf
     ├── outputs.tf
     ├── terraform.tfvars.example
+    ├── templates/
+    │   └── state_machine.asl.json.tftpl
     └── modules/
+        ├── cloudwatch/        # CloudWatch alarm, log group, and dashboard modules
+        ├── eventbridge/       # EventBridge rule & Step Functions target
+        ├── iam/               # Reusable IAM role, policy, and attachment module
         ├── kms/               # Customer-managed KMS key with rotation & scoped service policies
+        ├── lambda/            # Two least-privilege Python 3.12 Lambdas + X-Ray + CW error alarms
         ├── s3/                # Input, output, and access-logs buckets (SSE-KMS, TLS-only, lifecycle)
         ├── sns/               # KMS-encrypted completion and failure alert topics
-        ├── lambda/            # Two least-privilege Python 3.12 Lambdas + X-Ray + CW error alarms
-        └── step_functions/    # ASL state machine, EventBridge rule + DLQ, CW Logs & Alarms
+        ├── sqs/               # SQS queue & EventBridge Dead-Letter Queue
+        └── step-function/     # Step Functions state machine & execution log group
 ```
 
 ## Input Folder Conventions

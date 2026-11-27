@@ -15,7 +15,7 @@ output "access_logs_bucket_name" {
 
 output "state_machine_arn" {
   description = "ARN of the AWS Step Functions document translation & standardization state machine."
-  value       = module.step_functions.state_machine_arn
+  value       = module.step_function.arn
 }
 
 output "translate_lambda_name" {
@@ -45,5 +45,5 @@ output "kms_key_arn" {
 
 output "eventbridge_dlq_arn" {
   description = "SQS Dead-Letter Queue ARN for failed EventBridge-to-Step-Functions triggers."
-  value       = module.step_functions.eventbridge_dlq_arn
+  value       = module.eventbridge_dlq.arn
 }
